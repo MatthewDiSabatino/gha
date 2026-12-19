@@ -80,8 +80,8 @@ def credentials(path, span):
         raise CannotRun("gitleaks ended with %d: %s" % (r.returncode, r.stderr.strip()[-300:]))
     found = json.loads(report.read_text(encoding="utf-8") or "[]")
     for f in found:
-        print("::error file=%s,line=%s::A credential (%s) in commit %s. Take it out of the history before merging, and replace the credential." % (
-            f["File"], f["StartLine"], f["RuleID"], f["Commit"][:8]))
+        print("::error file=%s,line=%s::A credential (%s) in %s line %s, commit %s. Replace the credential first, then take it out of the history." % (
+            f["File"], f["StartLine"], f["RuleID"], f["File"], f["StartLine"], f["Commit"][:8]))
     print("credentials: %s commits read, %d found" % (seen.stdout.strip(), len(found)))
     return len(found)
 
@@ -99,7 +99,7 @@ def worst(group, vulns):
 
 def packages(path, lockfiles):
     """How many critical holes the locked packages have."""
-    argv = [tool("osv-scanner"), "scan", "source", "--recursive", "--format", "json"]
+    argv = [tool("osv-scanner"), "scan", "source", "--recursive", "--all-packages", "--format", "json"]
     for item in lockfiles:
         kind, _, where = item.partition(":")
         if not (pathlib.Path(path) / where).is_file():
@@ -111,8 +111,9 @@ def packages(path, lockfiles):
         return 0
     if r.returncode not in (0, 1):
         raise CannotRun("osv-scanner ended with %d: %s" % (r.returncode, r.stderr.strip()[-300:]))
-    bad = less = count = 0
+    bad = less = count = lists = 0
     for source in json.loads(r.stdout or "{}").get("results") or []:
+        lists += 1
         for p in source.get("packages") or []:
             count += 1
             for g in p.get("groups") or []:
@@ -123,7 +124,7 @@ def packages(path, lockfiles):
                 bad += 1
                 print("::error::%s %s has a critical hole (%s, %.1f), read in %s" % (
                     p["package"]["name"], p["package"]["version"], (g.get("ids") or ["?"])[0], score, os.path.relpath(source["source"]["path"], path)))
-    print("packages: %d with a known hole, %d critical holes, %d lesser ones" % (count, bad, less))
+    print("packages: %d read from %d lists, %d critical holes, %d lesser ones" % (count, lists, bad, less))
     return bad
 
 
