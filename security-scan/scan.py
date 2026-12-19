@@ -1,10 +1,10 @@
-"""scan.py -- a credential in these commits, or a known critical hole in a locked package, ends the run with exit 1.
+"""scan.py -- a credential in these commits, or a known critical hole in a locked package or a container image, ends the run with exit 1.
 
-Read from the environment: SCAN_PATH, SCAN_RANGE, SCAN_LOCKFILES (see action.yml), GITHUB_EVENT_PATH, RUNNER_TEMP.
+Read from the environment: SCAN_PATH, SCAN_RANGE, SCAN_LOCKFILES, SCAN_IMAGES (see action.yml), GITHUB_EVENT_PATH, RUNNER_TEMP.
 Exit 0: nothing found. Exit 1: something found. Exit 2: a check could not run, which is never a pass.
 A found credential is printed as its file, line and rule, never as its text.
 Blind to: a credential in a shape no rule knows, a package no lock file names, a hole the open database does not have yet (vendors publish
-on their own page first), and a hole below critical, which is counted and not failed.
+on their own page first), a hole below critical, and a critical one in an image that has no fix yet. The last two are counted and not failed.
 """
 import hashlib
 import io
@@ -97,6 +97,47 @@ def worst(group, vulns):
     return CRITICAL if "CRITICAL" in words else 0.0
 
 
+def has_fix(package, group, vulns):
+    """True when the database names a version of the package that closes the hole."""
+    ids = set(group.get("ids") or []) | set(group.get("aliases") or [])
+    home = str(package.get("ecosystem")).split(":")[0]
+    return any("fixed" in event for v in vulns if v.get("id") in ids for a in v.get("affected") or []
+               if str((a.get("package") or {}).get("ecosystem")).split(":")[0] == home for r in a.get("ranges") or [] for event in r.get("events") or [])
+
+
+def count(results, label, only_fixable=False):
+    """How many critical holes a scanner's results hold, each printed. label(source) says where it was read."""
+    bad = less = waiting = read = lists = 0
+    for source in results:
+        lists += 1
+        for p in source.get("packages") or []:
+            read += 1
+            for g in p.get("groups") or []:
+                vulns = p.get("vulnerabilities") or []
+                score = worst(g, vulns)
+                if score < CRITICAL:
+                    less += 1
+                elif only_fixable and not has_fix(p["package"], g, vulns):
+                    waiting += 1
+                else:
+                    bad += 1
+                    print("::error::%s %s has a critical hole (%s, %.1f), read in %s" % (
+                        p["package"]["name"], p["package"]["version"], (g.get("ids") or ["?"])[0], score, label(source)))
+    return read, lists, bad, less, waiting
+
+
+def image(name):
+    """How many critical holes with a fix the packages inside one container image have."""
+    r = subprocess.run([tool("osv-scanner"), "scan", "image", "--all-packages", "--format", "json", name], capture_output=True, text=True)
+    if r.returncode not in (0, 1):
+        raise CannotRun("osv-scanner read nothing in the image %s (%d): %s" % (name, r.returncode, r.stderr.strip()[-300:]))
+    read, _, bad, less, waiting = count(json.loads(r.stdout or "{}").get("results") or [], lambda source: name, only_fixable=True)
+    if not read:
+        raise CannotRun("osv-scanner found no package in the image %s" % name)
+    print("image %s: %d packages read, %d critical holes with a fix, %d critical without one, %d lesser ones" % (name, read, bad, waiting, less))
+    return bad
+
+
 def packages(path, lockfiles):
     """How many critical holes the locked packages have."""
     argv = [tool("osv-scanner"), "scan", "source", "--recursive", "--all-packages", "--format", "json"]
@@ -111,20 +152,8 @@ def packages(path, lockfiles):
         return 0
     if r.returncode not in (0, 1):
         raise CannotRun("osv-scanner ended with %d: %s" % (r.returncode, r.stderr.strip()[-300:]))
-    bad = less = count = lists = 0
-    for source in json.loads(r.stdout or "{}").get("results") or []:
-        lists += 1
-        for p in source.get("packages") or []:
-            count += 1
-            for g in p.get("groups") or []:
-                score = worst(g, p.get("vulnerabilities") or [])
-                if score < CRITICAL:
-                    less += 1
-                    continue
-                bad += 1
-                print("::error::%s %s has a critical hole (%s, %.1f), read in %s" % (
-                    p["package"]["name"], p["package"]["version"], (g.get("ids") or ["?"])[0], score, os.path.relpath(source["source"]["path"], path)))
-    print("packages: %d read from %d lists, %d critical holes, %d lesser ones" % (count, lists, bad, less))
+    read, lists, bad, less, _ = count(json.loads(r.stdout or "{}").get("results") or [], lambda source: os.path.relpath(source["source"]["path"], path))
+    print("packages: %d read from %d lists, %d critical holes, %d lesser ones" % (read, lists, bad, less))
     return bad
 
 
@@ -133,8 +162,9 @@ def main():
     event = os.environ.get("GITHUB_EVENT_PATH")
     span = (os.environ.get("SCAN_RANGE") or "").strip() or commits(json.loads(pathlib.Path(event).read_text(encoding="utf-8")) if event else {})
     lockfiles = [x.strip() for x in (os.environ.get("SCAN_LOCKFILES") or "").splitlines() if x.strip()]
+    images = (os.environ.get("SCAN_IMAGES") or "").split()
     try:
-        return 1 if credentials(path, span) + packages(path, lockfiles) else 0
+        return 1 if credentials(path, span) + packages(path, lockfiles) + sum(image(x) for x in images) else 0
     except (CannotRun, OSError, KeyError, ValueError) as e:
         print("::error::THE SCAN DID NOT RUN, so nothing is known: %s: %s" % (type(e).__name__, e))
         return 2

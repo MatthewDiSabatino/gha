@@ -40,9 +40,13 @@ jobs:
       - {name: A package with a critical hole, id: old, uses: ./security-scan, continue-on-error: true, with: {path: old, range: "HEAD~1..HEAD"}}
       - {name: The same in a lock file it is told about, id: lock, uses: ./security-scan, continue-on-error: true, with: {path: lock, range: "HEAD~1..HEAD", lockfiles: "requirements.txt:requirements.lock"}}
       - {name: Commits that are not there, id: gone, uses: ./security-scan, continue-on-error: true, with: {path: clean, range: "nowhere"}}
+      - {name: An image with a critical hole that has a fix, id: image, uses: ./security-scan, continue-on-error: true, with: {path: clean, range: "HEAD~1..HEAD", images: "alpine:3.12.0"}}
+      - {name: An image with next to nothing in it, id: bare, uses: ./security-scan, with: {path: clean, range: "HEAD~1..HEAD", images: "gcr.io/distroless/static-debian12"}}
+      - {name: An image that is not there, id: none, uses: ./security-scan, continue-on-error: true, with: {path: clean, range: "HEAD~1..HEAD", images: "ghcr.io/matthewdisabatino/no-such-image:0"}}
+      - {name: The image the gateway is built on, id: base, uses: ./security-scan, continue-on-error: true, with: {path: clean, range: "HEAD~1..HEAD", images: "python:3.12-slim"}}
       - name: Each case ended as it should
         env:
-          GOT: "clean=${{ steps.clean.outcome }} key=${{ steps.key.outcome }} before=${{ steps.before.outcome }} old=${{ steps.old.outcome }} lock=${{ steps.lock.outcome }} gone=${{ steps.gone.outcome }}"
+          GOT: "clean=${{ steps.clean.outcome }} key=${{ steps.key.outcome }} before=${{ steps.before.outcome }} old=${{ steps.old.outcome }} lock=${{ steps.lock.outcome }} gone=${{ steps.gone.outcome }} image=${{ steps.image.outcome }} bare=${{ steps.bare.outcome }} none=${{ steps.none.outcome }}"
         run: |
           echo "$GOT"
-          [ "$GOT" = "clean=success key=failure before=success old=failure lock=failure gone=failure" ]
+          [ "$GOT" = "clean=success key=failure before=success old=failure lock=failure gone=failure image=failure bare=success none=failure" ]

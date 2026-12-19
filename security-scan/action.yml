@@ -1,4 +1,5 @@
 # Two checks on the caller's checkout: a credential in the commits of this event, and a known critical hole in a locked package.
+# A third, when the caller names container images: a known critical hole, with a fix, in the packages inside them.
 #
 #   steps:
 #     - uses: actions/checkout@<sha>
@@ -8,7 +9,7 @@
 # Needs the history (fetch-depth: 0): the first check reads the commits, not the files. The scanners are downloaded at a fixed version and
 # refused when their SHA-256 differs. `.github/workflows/security-scan-selftest.yml` plants one of each and fails when it gets through.
 name: security-scan
-description: Fail on a credential in the commits of this event, and on a known critical hole in a locked package.
+description: Fail on a credential in the commits of this event, and on a known critical hole in a locked package or a container image.
 inputs:
   path:
     description: The checkout to read.
@@ -19,6 +20,9 @@ inputs:
   lockfiles:
     description: "Locked package lists the scanner does not know by name, one a line, as <format>:<path>, for example requirements.txt:requirements.lock."
     default: ""
+  images:
+    description: "Container images to read as well, one a line, as docker names them. A critical hole nobody has fixed yet is counted, not failed."
+    default: ""
 runs:
   using: composite
   steps:
@@ -27,4 +31,5 @@ runs:
         SCAN_PATH: ${{ inputs.path }}
         SCAN_RANGE: ${{ inputs.range }}
         SCAN_LOCKFILES: ${{ inputs.lockfiles }}
+        SCAN_IMAGES: ${{ inputs.images }}
       run: python3 -I "$GITHUB_ACTION_PATH/scan.py"
