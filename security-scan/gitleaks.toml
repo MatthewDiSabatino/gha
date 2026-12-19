@@ -1,6 +1,9 @@
-# The default rules, and four credential shapes they miss or judge by entropy alone.
+# The default rules without the one that guesses, and four credential shapes they miss or judge by entropy alone.
+# generic-api-key calls any random-looking word beside "key", "token" or "api" a credential. Measured on 1,860 commits of one repo:
+# 54 hits, 54 false (file names with dates, made-up test keys). A check that is wrong every time is switched off by the first person in a hurry.
 [extend]
 useDefault = true
+disabledRules = ["generic-api-key"]
 
 [[rules]]
 id = "anthropic-key"
