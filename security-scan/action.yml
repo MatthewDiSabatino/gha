@@ -1,0 +1,30 @@
+# Two checks on the caller's checkout: a credential in the commits of this event, and a known critical hole in a locked package.
+#
+#   steps:
+#     - uses: actions/checkout@<sha>
+#       with: {fetch-depth: 0, persist-credentials: false}
+#     - uses: MatthewDiSabatino/gha/security-scan@<sha>
+#
+# Needs the history (fetch-depth: 0): the first check reads the commits, not the files. The scanners are downloaded at a fixed version and
+# refused when their SHA-256 differs. `.github/workflows/security-scan-selftest.yml` plants one of each and fails when it gets through.
+name: security-scan
+description: Fail on a credential in the commits of this event, and on a known critical hole in a locked package.
+inputs:
+  path:
+    description: The checkout to read.
+    default: "."
+  range:
+    description: "Commits to read for credentials, as git writes them (a..b). Empty: those of the pull request or push."
+    default: ""
+  lockfiles:
+    description: "Locked package lists the scanner does not know by name, one a line, as <format>:<path>, for example requirements.txt:requirements.lock."
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+        SCAN_RANGE: ${{ inputs.range }}
+        SCAN_LOCKFILES: ${{ inputs.lockfiles }}
+      run: python3 -I "$GITHUB_ACTION_PATH/scan.py"
