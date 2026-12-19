@@ -1,0 +1,48 @@
+# The scan must see what it is for. Each case is a small repository made here; the planted key is put together at run time, so no file of
+# this repo holds one.
+name: security-scan-selftest
+on:
+  pull_request:
+    paths: ["security-scan/**", ".github/workflows/security-scan-selftest.yml"]
+  push:
+    branches: [main]
+    paths: ["security-scan/**", ".github/workflows/security-scan-selftest.yml"]
+  schedule:
+    - cron: "17 13 * * 1"
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  planted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the four small repositories
+        run: |
+          set -euo pipefail
+          git config --global user.name planted && git config --global user.email planted@example.invalid
+          make() { git init -q -b main "$1"; echo start > "$1/a.txt"; git -C "$1" add -A; git -C "$1" commit -qm start; }
+          key="sk-ant-$(head -c 40 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40)"
+          make clean;  echo 'colorama==0.4.6' > clean/requirements.txt
+          make key;    echo "KEY = '$key'" > key/settings.py
+          make old;    echo 'pyyaml==5.3' > old/requirements.txt
+          make lock;   echo 'pyyaml==5.3' > lock/requirements.lock
+          for r in clean key old lock; do git -C "$r" add -A; git -C "$r" commit -qm second; done
+          git -C key commit -q --allow-empty -m third
+      - {name: A clean one, id: clean, uses: ./security-scan, with: {path: clean, range: "HEAD~1..HEAD"}}
+      - {name: A key in these commits, id: key, uses: ./security-scan, continue-on-error: true, with: {path: key, range: "HEAD~2..HEAD"}}
+      - {name: A key in an older commit, id: before, uses: ./security-scan, with: {path: key, range: "HEAD~1..HEAD"}}
+      - {name: A package with a critical hole, id: old, uses: ./security-scan, continue-on-error: true, with: {path: old, range: "HEAD~1..HEAD"}}
+      - {name: The same in a lock file it is told about, id: lock, uses: ./security-scan, continue-on-error: true, with: {path: lock, range: "HEAD~1..HEAD", lockfiles: "requirements.txt:requirements.lock"}}
+      - {name: Commits that are not there, id: gone, uses: ./security-scan, continue-on-error: true, with: {path: clean, range: "nowhere"}}
+      - name: Each case ended as it should
+        env:
+          GOT: "clean=${{ steps.clean.outcome }} key=${{ steps.key.outcome }} before=${{ steps.before.outcome }} old=${{ steps.old.outcome }} lock=${{ steps.lock.outcome }} gone=${{ steps.gone.outcome }}"
+        run: |
+          echo "$GOT"
+          [ "$GOT" = "clean=success key=failure before=success old=failure lock=failure gone=failure" ]

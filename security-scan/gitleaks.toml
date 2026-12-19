@@ -1,0 +1,30 @@
+# The default rules without the one that guesses, and four credential shapes they miss or judge by entropy alone.
+# generic-api-key calls any random-looking word beside "key", "token" or "api" a credential. Measured on 1,860 commits of one repo:
+# 54 hits, 54 false (file names with dates, made-up test keys). A check that is wrong every time is switched off by the first person in a hurry.
+[extend]
+useDefault = true
+disabledRules = ["generic-api-key"]
+
+[[rules]]
+id = "anthropic-key"
+description = "Anthropic API or admin key"
+regex = '''sk-ant-[A-Za-z0-9_-]{20,}'''
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "github-fine-grained-pat"
+description = "GitHub fine-grained personal access token"
+regex = '''github_pat_[A-Za-z0-9_]{60,}'''
+keywords = ["github_pat_"]
+
+[[rules]]
+id = "slack-token"
+description = "Slack token"
+regex = '''xox[baprs]-[A-Za-z0-9-]{10,}'''
+keywords = ["xoxb-", "xoxa-", "xoxp-", "xoxr-", "xoxs-"]
+
+[[rules]]
+id = "railway-token"
+description = "Railway project or service token"
+regex = '''\bst\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'''
+keywords = ["st."]
