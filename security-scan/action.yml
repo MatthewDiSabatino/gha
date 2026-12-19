@@ -21,7 +21,7 @@ inputs:
     description: "Locked package lists the scanner does not know by name, one a line, as <format>:<path>, for example requirements.txt:requirements.lock."
     default: ""
   images:
-    description: "Container images to read as well, one a line, as docker names them. A critical hole nobody has fixed yet is counted, not failed."
+    description: "Container images to read as well, one a line, each with its tag or digest. A critical hole nobody has fixed yet is counted, not failed."
     default: ""
 runs:
   using: composite
